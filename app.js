@@ -9,6 +9,9 @@ let ANALYTICS_COHORT = null;
 let ANALYTICS_STUDENT = null;
 let ANALYTICS_SELECTED_KEY = "";
 let ANALYTICS_METRIC = "toplam";
+let SUMMARY_DATA = null;
+let SCHOOL_METRIC = "toplam";
+let BRANCH_METRIC = "toplam";
 const OPEN_ROMAN_PANELS = new Set();
 
 function toRoman(num) {
@@ -339,13 +342,19 @@ async function loadOverview() {
       : "Henüz veri çekilmedi — sağ üstten 'Verileri Güncelle' butonuna tıklayın.";
   }
 
+  const latestEx = OVERVIEW.sinavlar && OVERVIEW.sinavlar.length ? OVERVIEW.sinavlar[0] : null;
+  const clsList = (OVERVIEW.result_classes || []).join(", ");
   const kpis = [
-    ["YKS Sınavları", fmtInt(st.sinav_sayisi), "TYT / AYT deneme kataloğu"],
-    ["Kurum Öğrencisi", fmtInt(st.ogrenci_sayisi), `${fmtInt(st.sinif_sayisi)} aktif şube`],
+    ["YKS Sınavları", fmtInt(st.sinav_sayisi), "TYT deneme kataloğu (AYT hariç)"],
+    ["Kurum Öğrencisi", fmtInt(st.ogrenci_sayisi), `${fmtInt(st.sinif_sayisi)} aktif şube${clsList ? ` (${clsList})` : ""}`],
     ["Sınav Sonuç Satırı", fmtInt(st.sonuc_satiri), "Öğrenci × Sınav kayıtları"],
-    ["Soru Analizi", fmtInt(st.soru_analizi), "Kurum + şube bazlı soru dağılımı"],
-    ["Kazanım Analizi", fmtInt(st.kazanim_analizi), "Kurum + şube kazanım başarısı"],
-    ["Ham Arşiv Dosyası", `${fmtInt(st.excel_dosya)} Excel`, `${fmtInt(st.optik_dosya)} ham optik .txt`],
+    latestEx
+      ? [
+          "Son Deneme Ort.",
+          `${fmtNum(latestEx.net_ort_kurum, 2)} net`,
+          `${latestEx.sinav_adi} • TR: ${fmtNum(latestEx.net_ort_genel, 2)}`,
+        ]
+      : ["Son Deneme Ort.", "—", "Henüz deneme verisi yok"],
   ];
   $("#kpiGrid").innerHTML = kpis
     .map(
@@ -358,8 +367,6 @@ async function loadOverview() {
     .join("");
 
   populateFilterDropdowns();
-  renderExamsTab();
-  renderRuns();
 
   if (OVERVIEW.sync?.running) {
     startSyncPolling();
@@ -367,6 +374,7 @@ async function loadOverview() {
 }
 
 function setSelectOptions(sel, items, keepValue = true) {
+  if (!sel) return;
   const prev = keepValue ? sel.value : "";
   const first = sel.options[0];
   sel.innerHTML = "";
@@ -388,25 +396,17 @@ function populateFilterDropdowns() {
     `${s.tarih_gun || "?"} — ${s.sinav_adi} (${s.katilim_kurum || 0} öğr.)`,
   ]);
   setSelectOptions($("#resSinav"), examOpts);
-  setSelectOptions($("#qSinav"), examOpts);
-  setSelectOptions($("#kSinav"), examOpts);
 
   const clsNameOpts = OVERVIEW.result_classes.map((c) => [c, c]);
   setSelectOptions($("#resSinif"), clsNameOpts);
   setSelectOptions($("#stuSinif"), clsNameOpts);
-  if ($("#anSinif")) setSelectOptions($("#anSinif"), clsNameOpts);
-
-  const clsIdOpts = OVERVIEW.siniflar.map((c) => [String(c.sinif_id), `Şube: ${c.sinif_adi}`]);
-  setSelectOptions($("#qSinif"), clsIdOpts);
-  setSelectOptions($("#kSinif"), clsIdOpts);
+  setSelectOptions($("#anSinif"), clsNameOpts);
 
   const dersOpts = [
     ...OVERVIEW.dersler_test.map((d) => [`test:${d}`, `[Ana Test] ${d}`]),
     ...OVERVIEW.dersler_alt.map((d) => [`ders:${d}`, `[Alt Ders] ${d}`]),
   ];
   setSelectOptions($("#resDers"), dersOpts);
-  setSelectOptions($("#qDers"), OVERVIEW.soru_dersler.map((d) => [d, d]));
-  setSelectOptions($("#kDers"), OVERVIEW.kazanim_dersler.map((d) => [d, d]));
 }
 
 function buildResultsQuery(extra = {}) {
@@ -654,198 +654,6 @@ async function openStudentDrawer(oid, ad, no) {
   `;
 }
 
-async function renderExamsTab() {
-  const chrono = [...OVERVIEW.sinavlar].reverse();
-  const pts = chrono.map((s, idx) => ({
-    roman: getExamRoman(s.sinavno, idx),
-    tarih_gun: s.tarih_gun || "",
-    sinav_adi: s.sinav_adi || "",
-    yayin_adi: s.yayin_adi || "",
-    fullLabel: `${s.tarih_gun || ""} ${s.sinav_adi}`,
-    kurum_net: s.net_ort_kurum,
-    genel_net: s.net_ort_genel,
-  }));
-  $("#examTrendChart").innerHTML = renderLineChartSvg(
-    pts,
-    [
-      { key: "kurum_net", label: "Kurum Ortalama Net", color: "#2563eb" },
-      { key: "genel_net", label: "Türkiye Geneli Ortalama Net", color: "#d97706", dashed: true },
-    ],
-    "exams-chart"
-  );
-
-  $("#examsTbody").innerHTML = OVERVIEW.sinavlar
-    .map((s, revIdx) => {
-      const rom = getExamRoman(s.sinavno, OVERVIEW.sinavlar.length - 1 - revIdx);
-      return `<tr>
-        <td class="muted">${esc(s.tarih_gun || "—")}</td>
-        <td class="muted">${esc(s.sinavno)}</td>
-        <td><span class="pill pill-blue">${esc(s.sinav_grubu || "TYT")}</span></td>
-        <td><span class="roman-badge-sm">${esc(rom)}</span> <strong>${esc(s.sinav_adi)}</strong></td>
-        <td>${esc(s.yayin_adi)}</td>
-        <td class="num"><strong>${fmtInt(s.katilim_kurum)}</strong> / <span class="muted">${fmtInt(s.katilim_genel)}</span></td>
-        <td class="num">${fmtNum(s.dogru_ort_kurum, 2)}</td>
-        <td class="num">${fmtNum(s.yanlis_ort_kurum, 2)}</td>
-        <td class="num"><strong>${fmtNum(s.net_ort_kurum, 2)}</strong> / <span class="muted">${fmtNum(s.net_ort_genel, 2)}</span></td>
-        <td class="num"><strong>${fmtNum(s.puan_ort_kurum, 2)}</strong> / <span class="muted">${fmtNum(s.puan_ort_genel, 2)}</span></td>
-      </tr>`;
-    })
-    .join("");
-
-  const cb = await apiGet("/api/class-breakdown");
-  $("#classBreakdownTbody").innerHTML = (cb.rows || [])
-    .map(
-      (r) => `<tr>
-        <td class="muted">${esc(r.tarih_gun || "—")}</td>
-        <td><strong>${esc(r.sinav_adi)}</strong></td>
-        <td><span class="pill pill-gray">${esc(r.sinif_adi)}</span></td>
-        <td class="num">${fmtInt(r.katilim)}</td>
-        <td class="num"><strong>${fmtNum(r.ort_net, 2)}</strong></td>
-        <td class="num"><span class="pill pill-blue">${fmtNum(r.ort_puan, 2)}</span></td>
-        <td class="num">${fmtNum(r.max_puan, 2)}</td>
-        <td class="num">${fmtNum(r.min_puan, 2)}</td>
-      </tr>`
-    )
-    .join("");
-}
-
-function buildQuestionsQuery(extra = {}) {
-  const [sort, dir] = ($("#qSort").value || "dogru_yuzde:asc").split(":");
-  const p = new URLSearchParams();
-  const vals = {
-    sinavno: $("#qSinav").value,
-    sinif_id: $("#qSinif").value,
-    ders_adi: $("#qDers").value,
-    q: $("#qText").value.trim(),
-    max_basari: $("#qMaxBasari").value,
-    min_bos: $("#qMinBos").value,
-    sort,
-    dir,
-    ...extra,
-  };
-  for (const [k, v] of Object.entries(vals)) {
-    if (v !== "" && v != null) p.set(k, v);
-  }
-  return p.toString();
-}
-
-async function loadQuestions() {
-  const data = await apiGet(`/api/questions?${buildQuestionsQuery()}`);
-  $("#qSummary").textContent = `${fmtInt(data.total)} soru analizi satırı eşleşti (varsayılan sıralama: en düşük başarıdan yükseğe).`;
-  if (!data.rows.length) {
-    $("#qTbody").innerHTML = `<tr><td colspan="10" class="empty">Bu filtrelere uyan soru kaydı bulunamadı.</td></tr>`;
-    return;
-  }
-  $("#qTbody").innerHTML = data.rows
-    .map(
-      (q) => `<tr>
-        <td><strong>${esc(q.sinav_adi || q.sinavno)}</strong><div class="muted" style="font-size:11px">${esc(q.tarih_gun || "")}</div></td>
-        <td><span class="pill pill-gray">${esc(q.sinif_adi)}</span></td>
-        <td><strong>${esc(q.ders_adi)}</strong></td>
-        <td style="white-space:nowrap">${esc(q.kitapcik_soru)}</td>
-        <td style="max-width:300px">${esc(q.kazanim || "—")}</td>
-        <td><span class="pill pill-blue">${esc(q.dogru_cevap)}</span></td>
-        <td>${barHtml(q.dogru_yuzde)}</td>
-        <td class="num">${fmtNum(q.yanlis_yuzde, 1)}%</td>
-        <td class="num">${fmtNum(q.bos_yuzde, 1)}%</td>
-        <td class="muted" style="font-size:12px;white-space:nowrap">
-          A:${q.a_adet} • B:${q.b_adet} • C:${q.c_adet} • D:${q.d_adet} • E:${q.e_adet} • Boş:${q.bos_adet}
-        </td>
-      </tr>`
-    )
-    .join("");
-}
-
-function buildKazanimQuery(extra = {}) {
-  const [sort, dir] = ($("#kSort").value || "basari_yuzde:asc").split(":");
-  const p = new URLSearchParams();
-  const vals = {
-    sinavno: $("#kSinav").value,
-    sinif_id: $("#kSinif").value,
-    ders_adi: $("#kDers").value,
-    q: $("#kText").value.trim(),
-    max_basari: $("#kMaxBasari").value,
-    sort,
-    dir,
-    ...extra,
-  };
-  for (const [k, v] of Object.entries(vals)) {
-    if (v !== "" && v != null) p.set(k, v);
-  }
-  return p.toString();
-}
-
-async function loadKazanimlar() {
-  const data = await apiGet(`/api/kazanimlar?${buildKazanimQuery()}`);
-  $("#kSummary").textContent = `${fmtInt(data.total)} kazanım kaydı listeleniyor.`;
-  if (!data.rows.length) {
-    $("#kTbody").innerHTML = `<tr><td colspan="9" class="empty">Bu filtrelere uyan kazanım bulunamadı.</td></tr>`;
-    return;
-  }
-  $("#kTbody").innerHTML = data.rows
-    .map(
-      (k) => `<tr>
-        <td><strong>${esc(k.sinav_adi || k.sinavno)}</strong><div class="muted" style="font-size:11px">${esc(k.tarih_gun || "")}</div></td>
-        <td><span class="pill pill-gray">${esc(k.sinif_adi)}</span></td>
-        <td><strong>${esc(k.ders_adi)}</strong></td>
-        <td style="max-width:380px">${esc(k.kazanim)}</td>
-        <td class="num">${fmtInt(k.soru_sayisi)}</td>
-        <td class="num">${fmtNum(k.dogru_ort, 2)}</td>
-        <td class="num">${fmtNum(k.yanlis_ort, 2)}</td>
-        <td class="num">${fmtNum(k.bos_ort, 2)}</td>
-        <td>${barHtml(k.basari_yuzde)}</td>
-      </tr>`
-    )
-    .join("");
-}
-
-async function loadArchive() {
-  const turu = $("#fileType").value;
-  const data = await apiGet(`/api/files?turu=${encodeURIComponent(turu)}`);
-  if (data.static_mode) {
-    $("#filesTbody").innerHTML = `<tr><td colspan="6" class="empty">Ham Excel / optik okuma dosyaları yalnızca yerel bilgisayarda saklanır. Senkronizasyon geçmişi aşağıdadır.</td></tr>`;
-    return;
-  }
-  const files = data.files || [];
-  if (!files.length) {
-    $("#filesTbody").innerHTML = `<tr><td colspan="6" class="empty">Dosya kaydı bulunamadı.</td></tr>`;
-    return;
-  }
-  const pillMap = { excel: "pill-green", optik: "pill-blue", html: "pill-gray", json: "pill-amber" };
-  $("#filesTbody").innerHTML = files
-    .map(
-      (f) => `<tr>
-        <td><span class="pill ${pillMap[f.dosya_turu] || "pill-gray"}">${esc(f.dosya_turu.toUpperCase())}</span></td>
-        <td>${esc(f.sinav_adi || f.sinavno || "—")}</td>
-        <td>${esc(f.dosya_adi)}</td>
-        <td class="num muted">${fmtBytes(f.boyut_byte)}</td>
-        <td class="muted">${esc(f.downloaded_at)}</td>
-        <td><a class="btn btn-sm" href="/api/files/download/${f.id}">⬇ İndir</a></td>
-      </tr>`
-    )
-    .join("");
-}
-
-function renderRuns() {
-  const runs = OVERVIEW?.runs || [];
-  $("#runsTbody").innerHTML = runs.length
-    ? runs
-        .map(
-          (r) => `<tr>
-            <td>${r.id}</td>
-            <td class="muted">${esc(r.started_at)}</td>
-            <td class="muted">${esc(r.finished_at || "—")}</td>
-            <td>${esc(r.mode)}</td>
-            <td><span class="pill ${r.status === "done" ? "pill-green" : r.status === "error" ? "pill-red" : "pill-amber"}">${esc(r.status)}</span></td>
-            <td class="num">${fmtInt(r.exams_total)}</td>
-            <td class="num">${fmtInt(r.exams_synced)}</td>
-            <td class="num">${fmtInt(r.exams_skipped)}</td>
-          </tr>`
-        )
-        .join("")
-    : `<tr><td colspan="8" class="empty">Henüz çalışma kaydı yok.</td></tr>`;
-}
-
 async function triggerSync(full) {
   const res = await apiPost("/api/sync/start", { full });
   $("#syncBanner").classList.add("visible");
@@ -923,12 +731,12 @@ function startPublishPolling() {
 
 async function refreshActiveView() {
   await loadOverview();
-  await loadResults();
-  await loadStudents();
-  await loadAnalyticsCohort();
-  await loadQuestions();
-  await loadKazanimlar();
-  await loadArchive();
+  await Promise.all([
+    loadResults(),
+    loadStudents(),
+    loadAnalyticsCohort(),
+    loadSchoolBranchSummary(),
+  ]);
 }
 
 // =========================================================================
@@ -1505,6 +1313,880 @@ function renderStudentCockpit() {
     .join("");
 }
 
+// =========================================================================
+// SIMPLE SCHOOL & BRANCH COMPARISON TABS (Powered by Analiz ve Trend Engine)
+// =========================================================================
+
+const SIMPLE_TESTS = [
+  { key: "toplam", label: "TYT Toplam", short: "Toplam", maxQ: 120 },
+  { key: "turkce", label: "TYT Türkçe", short: "Türkçe", maxQ: 40 },
+  { key: "sosyal", label: "TYT Sosyal", short: "Sosyal", maxQ: 20 },
+  { key: "matematik", label: "TYT Matematik", short: "Matematik", maxQ: 40 },
+  { key: "fen", label: "TYT Fen", short: "Fen", maxQ: 20 },
+];
+const SIMPLE_TEST_BY_KEY = Object.fromEntries(SIMPLE_TESTS.map((t) => [t.key, t]));
+const BRANCH_PALETTE = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#e11d48", "#0891b2"];
+
+function branchColor(idx) {
+  return BRANCH_PALETTE[idx % BRANCH_PALETTE.length];
+}
+
+function simpleTrendBadgeHtml(code) {
+  const map = {
+    strong_up: ["pill-green", "Güçlü Yükseliş"],
+    steady_up: ["pill-teal", "Yükselişte"],
+    noisy_up: ["pill-blue", "Yükseliş Eğilimi"],
+    high_plateau: ["pill-purple", "Yüksek İstikrar"],
+    stable: ["pill-gray", "Yatay Seyir"],
+    volatile: ["pill-amber", "Dalgalı"],
+    mild_down: ["pill-amber", "Hafif Düşüş"],
+    risk_down: ["pill-red", "Düşüşte"],
+    insufficient: ["pill-gray", "Az Veri"],
+  };
+  const [cls, txt] = map[code] || ["pill-gray", "—"];
+  return `<span class="pill ${cls}">${esc(txt)}</span>`;
+}
+
+function signedPillHtml(v, digits = 2, suffix = "", threshold = 0.25) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) {
+    return '<span class="muted">—</span>';
+  }
+  const n = Number(v);
+  const cls = n >= threshold ? "pill-green" : n <= -threshold ? "pill-red" : "pill-gray";
+  const sign = n > 0 ? "+" : "";
+  return `<span class="pill ${cls}">${sign}${fmtNum(n, digits)}${suffix}</span>`;
+}
+
+function renderTrendDistBarHtml(buckets, title = "", compact = false) {
+  if (!buckets) return "";
+  const tracked = Number(buckets.tracked || 0);
+  if (!tracked) {
+    return `<div class="muted" style="font-size:11.5px;">Öğrenci trend dağılımı için en az 3 sınav verisi gerekiyor.</div>`;
+  }
+  const pct = (n) => Math.round((n / tracked) * 100);
+  const items = [
+    ["rising", "Yükselişte", buckets.rising || 0, "#10b981"],
+    ["steady", "Yatay / İstikrarlı", buckets.steady || 0, "#94a3b8"],
+    ["volatile", "Dalgalı", buckets.volatile || 0, "#f59e0b"],
+    ["declining", "Düşüşte", buckets.declining || 0, "#ef4444"],
+  ];
+  const segs = items
+    .filter(([, , c]) => c > 0)
+    .map(([cls, lbl, c]) => `<div class="trend-dist-seg ${cls}" style="width:${(c / tracked) * 100}%" title="${esc(lbl)}: ${c} öğrenci (%${pct(c)})"></div>`)
+    .join("");
+  const legend = items
+    .map(
+      ([, lbl, c, col]) =>
+        `<span><span class="trend-dot" style="background:${col}"></span>${esc(lbl)}: <strong>${c}</strong> <span class="muted">(%${pct(c)})</span></span>`
+    )
+    .join("");
+  const insufTxt =
+    buckets.insufficient > 0
+      ? `<span class="muted">• ${buckets.insufficient} öğr. &lt;3 sınav</span>`
+      : "";
+
+  if (compact) {
+    return `<div style="padding-top:6px;border-top:1px solid #f1f5f9;">
+      <div class="trend-dist-bar">${segs}</div>
+      <div class="trend-dist-legend" style="gap:10px;font-size:11px;margin-top:6px;">${legend}</div>
+    </div>`;
+  }
+
+  return `<div class="trend-dist-box">
+    <div class="trend-dist-head">
+      <strong>${esc(title || "Öğrenci Trend Dağılımı")} <span class="muted" style="font-weight:500">(${tracked} öğrenci)</span></strong>
+      <span style="display:flex;gap:10px;align-items:center;font-size:11.5px;">
+        ${buckets.hidden_growth > 0 ? `<span class="pill pill-green">★ ${buckets.hidden_growth} Gizli Gelişim</span>` : ""}
+        ${insufTxt}
+      </span>
+    </div>
+    <div class="trend-dist-bar">${segs}</div>
+    <div class="trend-dist-legend">${legend}</div>
+  </div>`;
+}
+
+function renderSchoolTrendChartSvg(series, meta, showRaw = false) {
+  const pts = (series && series.points) || [];
+  if (pts.length < 2) {
+    return '<div class="empty">Grafik için en az 2 deneme verisi gerekiyor.</div>';
+  }
+  const refMean = series.ref_mean;
+  const fullCurve = (series.projections && series.projections.curve) || [];
+  const projCurve = fullCurve.length >= 2 ? fullCurve : [];
+
+  const W = 960;
+  const H = 296;
+  const pad = { top: 24, right: 72, bottom: 54, left: 50 };
+  const iw = W - pad.left - pad.right;
+  const ih = H - pad.top - pad.bottom;
+  const yAxis = pad.top + ih;
+
+  const tMin = pts[0].t_months;
+  const tLast = pts[pts.length - 1].t_months;
+  const tMax = Math.max(tLast + 0.5, projCurve.length ? projCurve[projCurve.length - 1].t_months : tLast + 1);
+  const tSpan = Math.max(0.25, tMax - tMin);
+
+  const yVals = [];
+  pts.forEach((p) => {
+    yVals.push(p.equated);
+    if (showRaw) yVals.push(p.raw);
+  });
+  if (refMean != null) yVals.push(refMean);
+  projCurve.forEach((c) => yVals.push(c.value, c.lo80, c.hi80));
+
+  let yMin = Math.min(...yVals);
+  let yMax = Math.max(...yVals);
+  const yPad = Math.max(2.0, (yMax - yMin) * 0.14);
+  yMin = Math.max(0, Math.floor(yMin - yPad));
+  yMax = Math.min(meta.maxQ, Math.ceil(yMax + yPad));
+  if (yMax - yMin < 4) {
+    yMax = Math.min(meta.maxQ, yMax + 3);
+    yMin = Math.max(0, yMin - 2);
+  }
+  const ySpan = Math.max(1, yMax - yMin);
+
+  const xAt = (t) => pad.left + ((t - tMin) / tSpan) * iw;
+  const yAt = (v) => pad.top + ih - ((v - yMin) / ySpan) * ih;
+
+  let svg = "";
+  for (let g = 0; g <= 4; g++) {
+    const val = yMin + (ySpan * g) / 4;
+    const y = yAt(val);
+    svg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3,3"/>`;
+    svg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${fmtNum(val, 0)}</text>`;
+  }
+
+  // Projection zone
+  const xSplit = xAt(tLast);
+  svg += `<rect x="${xSplit.toFixed(1)}" y="${pad.top}" width="${Math.max(0, W - pad.right - xSplit).toFixed(1)}" height="${ih}" fill="#f8fafc"/>`;
+  svg += `<line x1="${xSplit.toFixed(1)}" y1="${pad.top}" x2="${xSplit.toFixed(1)}" y2="${yAxis.toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="4,4"/>`;
+  svg += `<line x1="${pad.left}" y1="${yAxis.toFixed(1)}" x2="${W - pad.right}" y2="${yAxis.toFixed(1)}" stroke="#cbd5e1" stroke-width="1"/>`;
+  svg += `<text x="${(xSplit + 6).toFixed(1)}" y="${pad.top + 13}" font-size="10.5" font-weight="700" fill="#64748b">YKS PROJEKSİYONU →</text>`;
+
+  // Single soft 80% projection band
+  if (projCurve.length >= 2) {
+    const top = projCurve.map((c) => `${xAt(c.t_months).toFixed(1)},${yAt(c.hi80).toFixed(1)}`).join(" ");
+    const bot = [...projCurve].reverse().map((c) => `${xAt(c.t_months).toFixed(1)},${yAt(c.lo80).toFixed(1)}`).join(" ");
+    svg += `<polygon points="${top} ${bot}" fill="#6366f1" fill-opacity="0.13"/>`;
+  }
+
+  // National reference line
+  if (refMean != null) {
+    const yRef = yAt(refMean);
+    svg += `<line x1="${pad.left}" y1="${yRef.toFixed(1)}" x2="${W - pad.right}" y2="${yRef.toFixed(1)}" stroke="#d97706" stroke-width="1.7" stroke-dasharray="6,4"/>`;
+    svg += `<text x="${(W - pad.right + 6).toFixed(1)}" y="${(yRef + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#b45309">TR ${fmtNum(refMean, 1)}</text>`;
+  }
+
+  // Optional raw net faint curve
+  if (showRaw) {
+    const rawD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(p.t_months).toFixed(1)},${yAt(p.raw).toFixed(1)}`).join(" ");
+    svg += `<path d="${rawD}" fill="none" stroke="#94a3b8" stroke-width="1.7" stroke-dasharray="4,3"/>`;
+    pts.forEach((p, idx) => {
+      const rom = getExamRoman(p.sinavno, idx);
+      svg += `<circle cx="${xAt(p.t_months).toFixed(1)}" cy="${yAt(p.raw).toFixed(1)}" r="2.8" fill="#94a3b8"><title>${esc(rom)} • ${esc(p.sinav_adi)} — Okul Ham Net: ${fmtNum(p.raw, 2)}</title></circle>`;
+    });
+  }
+
+  // Equated school line
+  const cleanPts = pts.filter((p) => !p.is_outlier);
+  if (cleanPts.length >= 2) {
+    const eqD = cleanPts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(p.t_months).toFixed(1)},${yAt(p.equated).toFixed(1)}`).join(" ");
+    svg += `<path d="${eqD}" fill="none" stroke="#2563eb" stroke-width="2.8"/>`;
+  }
+
+  // Projection line & YKS marker
+  let firstProjLeft = Infinity;
+  if (projCurve.length >= 2) {
+    const prD = projCurve.map((c, i) => `${i === 0 ? "M" : "L"}${xAt(c.t_months).toFixed(1)},${yAt(c.value).toFixed(1)}`).join(" ");
+    svg += `<path d="${prD}" fill="none" stroke="#4f46e5" stroke-width="2.6" stroke-dasharray="7,4"/>`;
+    const endP = projCurve[projCurve.length - 1];
+    const exX = xAt(endP.t_months);
+    const exY = yAt(endP.value);
+    firstProjLeft = exX - 34;
+    svg += `<circle cx="${exX.toFixed(1)}" cy="${exY.toFixed(1)}" r="4.5" fill="#4f46e5" stroke="#fff" stroke-width="1.8"><title>${esc(endP.label)} (${esc(endP.date)}): ${fmtNum(endP.value, 2)} [%80 aralık: ${fmtNum(endP.lo80, 1)} – ${fmtNum(endP.hi80, 1)}]</title></circle>`;
+    // Avoid overlapping TR reference label
+    let endLblY = exY + 4;
+    if (refMean != null && Math.abs(endLblY - (yAt(refMean) + 4)) < 13) {
+      endLblY = exY <= yAt(refMean) ? yAt(refMean) - 10 : yAt(refMean) + 17;
+    }
+    svg += `<text x="${(exX + 7).toFixed(1)}" y="${endLblY.toFixed(1)}" font-size="11.5" font-weight="800" fill="#4f46e5">${fmtNum(endP.value, 1)}</text>`;
+    svg += `<line x1="${exX.toFixed(1)}" y1="${yAxis.toFixed(1)}" x2="${exX.toFixed(1)}" y2="${(yAxis + 5).toFixed(1)}" stroke="#818cf8" stroke-width="1"/>`;
+    svg += `<text x="${exX.toFixed(1)}" y="${(yAxis + 17).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4f46e5">YKS Hedef</text>`;
+    svg += `<text x="${exX.toFixed(1)}" y="${(yAxis + 31).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#94a3b8">${esc((endP.date || "").slice(5))}</text>`;
+  }
+
+  // Data dots & Roman axis
+  const romanAxisItems = [];
+  const romanLegendItems = [];
+  pts.forEach((p, idx) => {
+    const cx = xAt(p.t_months);
+    const cy = yAt(p.equated);
+    const rom = getExamRoman(p.sinavno, idx);
+    if (p.is_outlier) {
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="#fef2f2" stroke="#dc2626" stroke-width="2"><title>${esc(rom)} • Uç Değer — ${esc(p.sinav_adi)} | Eşitlenmiş: ${fmtNum(p.equated, 2)}</title></circle>`;
+      svg += `<text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#dc2626">✕</text>`;
+    } else {
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.3" fill="#fff" stroke="#2563eb" stroke-width="2.4"><title>${esc(rom)} • ${esc(formatDateTr(p.tarih_gun))} ${esc(p.sinav_adi)} | Ham: ${fmtNum(p.raw, 2)} → Eşitlenmiş: ${fmtNum(p.equated, 2)} | TR Ort: ${fmtNum(p.mu_genel, 2)} | Katılım: ${p.katilim}</title></circle>`;
+    }
+    romanAxisItems.push({
+      x: cx,
+      roman: rom,
+      title: `${rom} • ${formatDateTr(p.tarih_gun)} — ${p.sinav_adi}`,
+      isOutlier: Boolean(p.is_outlier),
+    });
+    romanLegendItems.push({
+      roman: rom,
+      sinav_adi: p.sinav_adi,
+      tarih_gun: p.tarih_gun,
+      yayin_adi: p.yayin_adi,
+      isOutlier: Boolean(p.is_outlier),
+    });
+  });
+
+  const placedRoman = placeRomanAxisLabels(romanAxisItems, yAxis, firstProjLeft - 8);
+  svg += placedRoman.svg;
+  const finalH = yAxis + (placedRoman.rowsUsed >= 3 ? 56 : 42);
+
+  const legend = `<div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px;font-size:12px;font-weight:600;color:#334155;">
+    <span><span style="display:inline-block;width:12px;height:3px;background:#2563eb;vertical-align:middle;margin-right:5px"></span>Okul Eşitlenmiş Net (${esc(meta.label)})</span>
+    <span><span style="display:inline-block;width:12px;height:3px;background:#4f46e5;vertical-align:middle;margin-right:5px"></span>YKS Projeksiyonu (%80 Bant)</span>
+    ${refMean != null ? '<span><span style="display:inline-block;width:12px;height:3px;background:#d97706;vertical-align:middle;margin-right:5px"></span>Türkiye Geneli Referans</span>' : ""}
+    ${showRaw ? '<span><span style="display:inline-block;width:12px;height:3px;background:#94a3b8;vertical-align:middle;margin-right:5px"></span>Okul Ham Net</span>' : ""}
+  </div>`;
+
+  return `${legend}<svg viewBox="0 0 ${W} ${finalH}">${svg}</svg>${renderRomanLegendHtml(romanLegendItems, "school-chart")}`;
+}
+
+function renderSchoolTab() {
+  if (!SUMMARY_DATA || !SUMMARY_DATA.school) {
+    $("#schMainChart").innerHTML = '<div class="empty">Okul analizi verisi bulunamadı.</div>';
+    return;
+  }
+  const school = SUMMARY_DATA.school;
+  const meta = SIMPLE_TEST_BY_KEY[SCHOOL_METRIC] || SIMPLE_TESTS[0];
+  const series = (school.tests || {})[meta.key];
+  if (!series) return;
+
+  $$("#schMetricTabs .pill-tab").forEach((b) =>
+    b.classList.toggle("active", b.dataset.metric === meta.key)
+  );
+
+  $("#schSubInfo").textContent =
+    `${school.student_count} öğrenci • ${school.exam_count} deneme (ort. katılım: ${fmtNum(school.avg_katilim, 1)}) • Analiz ve Trend parametreleriyle zorluktan arındırılmış okul mukayesesi`;
+
+  const d60 = (series.projections && series.projections.d60) || {};
+  const dyks = (series.projections && series.projections.yks) || {};
+  const gapCur = series.tr_gap_current;
+  const gapStr = gapCur != null ? `${gapCur >= 0 ? "+" : ""}${fmtNum(gapCur, 2)} net` : "—";
+  const gapColor = gapCur != null ? (gapCur >= -0.25 ? "var(--success)" : "var(--danger)") : "var(--text)";
+
+  const trSub =
+    meta.key === "toplam" && school.nat_pct_recent != null
+      ? `TR Ref: ${fmtNum(series.ref_mean, 1)} • Ort. TR Dilimi: %${fmtNum(school.nat_pct_start, 1)} → %${fmtNum(school.nat_pct_recent, 1)} (${school.nat_pct_delta >= 0 ? "+" : ""}${fmtNum(school.nat_pct_delta, 1)})`
+      : `Türkiye Referans Ort.: ${fmtNum(series.ref_mean, 1)} • Başlangıç farkı: ${series.tr_gap_start >= 0 ? "+" : ""}${fmtNum(series.tr_gap_start, 1)}`;
+
+  const ewmaDelta =
+    series.current_ewma != null && series.baseline_ma != null
+      ? series.current_ewma - series.baseline_ma
+      : null;
+  const kpiCards = [
+    {
+      label: `Güncel Okul Seviyesi (${meta.short})`,
+      val: `${fmtNum(series.current_ewma, 2)} net`,
+      sub: `Başlangıç: ${fmtNum(series.baseline_ma, 1)} → Fark: ${ewmaDelta != null ? `${ewmaDelta >= 0 ? "+" : ""}${fmtNum(ewmaDelta, 1)}` : "—"} • Ham Son: ${fmtNum(series.last_raw, 1)}`,
+    },
+    {
+      label: "Aylık Gelişim Hızı",
+      val: `<span>${series.eff_slope_30d >= 0 ? "+" : ""}${fmtNum(series.eff_slope_30d, 2)} /ay</span> ${simpleTrendBadgeHtml(series.profile_code)}`,
+      sub: `İstikrar: ${fmtNum(series.stability_score, 0)}/100 • ${series.n} deneme`,
+      isHtml: true,
+    },
+    {
+      label: "Türkiye Geneli Mukayese",
+      val: `<span style="color:${gapColor}">${esc(gapStr)}</span>`,
+      sub: trSub,
+      isHtml: true,
+    },
+    {
+      label: "YKS Hedef Projeksiyonu",
+      val: `<span style="color:var(--primary)">${fmtNum(dyks.value, 1)} net</span>`,
+      sub: `+60 Gün: ${fmtNum(d60.value, 1)} • Tahmini Aralık: ${fmtNum(dyks.lo80, 0)} – ${fmtNum(dyks.hi80, 0)}`,
+      isHtml: true,
+    },
+  ];
+
+  $("#schKpiGrid").innerHTML = kpiCards
+    .map(
+      (c) => `<div class="simple-kpi">
+        <div class="simple-kpi-label">${esc(c.label)}</div>
+        <div class="simple-kpi-val">${c.isHtml ? c.val : esc(c.val)}</div>
+        <div class="simple-kpi-sub">${esc(c.sub)}</div>
+      </div>`
+    )
+    .join("");
+
+  const showRaw = Boolean($("#schShowRaw")?.checked);
+  $("#schMainChart").innerHTML = renderSchoolTrendChartSvg(series, meta, showRaw);
+  $("#schTrendDist").innerHTML = renderTrendDistBarHtml(
+    series.profile_buckets,
+    `Okul Öğrenci Trend Dağılımı (${meta.label})`
+  );
+
+  // Subject comparison table
+  $("#schSubjectTbody").innerHTML = SIMPLE_TESTS.map((tm) => {
+    const s = (school.tests || {})[tm.key] || {};
+    const yk = (s.projections && s.projections.yks) || {};
+    const sel = tm.key === meta.key ? "clickable tr-selected" : "clickable";
+    return `<tr class="${sel}" data-sch-metric="${tm.key}">
+      <td><strong>${esc(tm.label)}</strong> <span class="muted" style="font-size:11.5px">(${tm.maxQ})</span></td>
+      <td class="num">${fmtNum(s.baseline_ma, 2)}</td>
+      <td class="num"><strong>${fmtNum(s.current_ewma, 2)}</strong></td>
+      <td class="num muted">${fmtNum(s.ref_mean, 2)}</td>
+      <td class="num">${signedPillHtml(s.tr_gap_current, 2, "", 0.25)}</td>
+      <td class="num">${signedPillHtml(s.eff_slope_30d, 2, "/ay", 0.3)}</td>
+      <td class="num"><strong style="color:#1d4ed8">${fmtNum(yk.value, 1)}</strong></td>
+      <td>${simpleTrendBadgeHtml(s.profile_code)}</td>
+    </tr>`;
+  }).join("");
+
+  $$("#schSubjectTbody tr.clickable").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      SCHOOL_METRIC = tr.dataset.schMetric;
+      renderSchoolTab();
+    });
+  });
+
+  // Exam-by-exam school table
+  const isTot = meta.key === "toplam";
+  $("#schExamMetricLbl").textContent = `Aktif Test: ${meta.label}`;
+  $("#schExamTheadRow").innerHTML = `
+    <th>Tarih</th>
+    <th>Deneme</th>
+    <th>Zorluk</th>
+    <th class="num">Katılım</th>
+    <th class="num">Okul Ham</th>
+    <th class="num">Eşitlenmiş</th>
+    <th class="num">TR Ort.</th>
+    <th class="num">Okul – TR</th>
+    ${isTot ? '<th class="num">Okul Puan</th>' : ""}
+  `;
+
+  const ptsRev = [...(series.points || [])].reverse();
+  $("#schExamTbody").innerHTML = ptsRev.length
+    ? ptsRev
+        .map((p, revIdx) => {
+          const rom = getExamRoman(p.sinavno, series.points.length - 1 - revIdx);
+          return `<tr>
+            <td class="muted">${esc(p.tarih_gun || "—")}</td>
+            <td>
+              <span class="roman-badge-sm">${esc(rom)}</span>
+              <strong>${esc(p.sinav_adi)}</strong>
+              ${p.yayin_adi ? `<span class="muted" style="font-size:11.5px;margin-left:4px">${esc(p.yayin_adi)}</span>` : ""}
+            </td>
+            <td>${zorlukPillHtml(p.zorluk_endeksi, p.unequated_low_n ? "Ham (N<1000)" : p.zorluk_etiket)}</td>
+            <td class="num">${fmtInt(p.katilim)}</td>
+            <td class="num">${fmtNum(p.raw, 2)}</td>
+            <td class="num"><strong>${fmtNum(p.equated, 2)}</strong></td>
+            <td class="num muted">${fmtNum(p.mu_genel, 2)}</td>
+            <td class="num">${signedPillHtml(p.tr_diff_raw, 2, "", 0.25)}</td>
+            ${isTot ? `<td class="num"><span class="pill pill-blue">${fmtNum(p.avg_puan, 1)}</span></td>` : ""}
+          </tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="${isTot ? 9 : 8}" class="empty">Deneme kaydı bulunamadı.</td></tr>`;
+}
+
+function buildBranchInsightText(branches, metricKey) {
+  if (!branches || branches.length < 2) return "";
+  const items = branches
+    .map((b) => ({
+      label: b.label,
+      s: (b.tests || {})[metricKey] || {},
+    }))
+    .filter((x) => x.s.current_ewma != null);
+  if (items.length < 2) return "";
+
+  const byLevel = [...items].sort((a, b) => (b.s.current_ewma ?? -999) - (a.s.current_ewma ?? -999));
+  const leader = byLevel[0];
+  const second = byLevel[1];
+  const gap = (leader.s.current_ewma ?? 0) - (second.s.current_ewma ?? 0);
+
+  const bySlope = [...items].sort((a, b) => (b.s.eff_slope_30d ?? -999) - (a.s.eff_slope_30d ?? -999));
+  const fastest = bySlope[0];
+  const nextFast = bySlope[1];
+  const slopeDiff = (fastest.s.eff_slope_30d ?? 0) - (nextFast.s.eff_slope_30d ?? 0);
+
+  const lYks = leader.s.projections?.yks?.value;
+  const sYks = second.s.projections?.yks?.value;
+
+  const parts = [];
+  if (gap < 0.35) {
+    parts.push(`Güncel seviyede ${leader.label} ve ${second.label} neredeyse başa baş (${fmtNum(leader.s.current_ewma, 2)} vs ${fmtNum(second.s.current_ewma, 2)} net).`);
+  } else {
+    parts.push(`Güncel seviyede ${leader.label}, ${second.label} şubesinin +${fmtNum(gap, 2)} net önünde.`);
+  }
+
+  if (slopeDiff >= 0.2) {
+    const fSl = fastest.s.eff_slope_30d;
+    const nSl = nextFast.s.eff_slope_30d;
+    if (fastest.label !== leader.label) {
+      parts.push(`Ancak ${fastest.label} daha hızlı gelişiyor (${fSl >= 0 ? "+" : ""}${fmtNum(fSl, 2)} vs ${nSl >= 0 ? "+" : ""}${fmtNum(nSl, 2)} net/ay).`);
+    } else {
+      parts.push(`Aylık gelişim hızında da ${fastest.label} önde (${fSl >= 0 ? "+" : ""}${fmtNum(fSl, 2)} vs ${nSl >= 0 ? "+" : ""}${fmtNum(nSl, 2)} net/ay).`);
+    }
+  } else {
+    parts.push(`Aylık gelişim hızları birbirine yakın (${fmtNum(leader.s.eff_slope_30d, 2)} vs ${fmtNum(second.s.eff_slope_30d, 2)} net/ay).`);
+  }
+
+  if (lYks != null && sYks != null) {
+    const yksGap = Math.abs(lYks - sYks);
+    const yksLeader = lYks >= sYks ? leader.label : second.label;
+    if (yksGap < 0.5) {
+      parts.push(`Mevcut eğilimle YKS projeksiyonunda iki şube başa baş (${fmtNum(lYks, 1)} vs ${fmtNum(sYks, 1)}).`);
+    } else if (yksLeader === leader.label && yksGap < gap - 0.5) {
+      parts.push(`Mevcut eğilimle YKS projeksiyonunda makas ${fmtNum(yksGap, 2)} nete daralıyor (${leader.label}: ${fmtNum(lYks, 1)} vs ${second.label}: ${fmtNum(sYks, 1)}).`);
+    } else if (yksLeader !== leader.label) {
+      parts.push(`Bu hız sürerse YKS projeksiyonunda ${yksLeader} öne geçebilir (${fmtNum(Math.max(lYks, sYks), 1)} vs ${fmtNum(Math.min(lYks, sYks), 1)}).`);
+    } else {
+      parts.push(`YKS projeksiyonunda ${yksLeader} önde (${leader.label}: ${fmtNum(lYks, 1)} vs ${second.label}: ${fmtNum(sYks, 1)}).`);
+    }
+  }
+  return parts.join(" ");
+}
+
+function renderBranchCompareChartSvg(branches, exams, refMean, meta, showProj = true, showTr = true) {
+  if (!branches || !branches.length) {
+    return '<div class="empty">Karşılaştırılacak şube bulunamadı.</div>';
+  }
+  const activeSeries = branches
+    .map((b, idx) => ({
+      label: b.label,
+      color: branchColor(idx),
+      series: (b.tests || {})[meta.key] || { points: [], projections: {} },
+    }))
+    .filter((x) => (x.series.points || []).length >= 2);
+
+  if (!activeSeries.length) {
+    return '<div class="empty">Grafik için en az 2 deneme verisi gerekiyor.</div>';
+  }
+
+  const W = 960;
+  const H = 304;
+  const pad = { top: 24, right: 98, bottom: 54, left: 50 };
+  const iw = W - pad.left - pad.right;
+  const ih = H - pad.top - pad.bottom;
+  const yAxis = pad.top + ih;
+
+  const allTs = [];
+  const yVals = [];
+  let tLast = -Infinity;
+
+  activeSeries.forEach(({ series }) => {
+    (series.points || []).forEach((p) => {
+      allTs.push(p.t_months);
+      yVals.push(p.equated);
+      if (p.t_months > tLast) tLast = p.t_months;
+    });
+    if (showProj) {
+      const curve = (series.projections && series.projections.curve) || [];
+      curve.forEach((c) => {
+        allTs.push(c.t_months);
+        yVals.push(c.value);
+      });
+    }
+  });
+  if (showTr && refMean != null) yVals.push(refMean);
+
+  const tMin = Math.min(...allTs);
+  const tMaxRaw = Math.max(...allTs);
+  const tMax = showProj ? Math.max(tLast + 0.5, tMaxRaw) : tLast;
+  const tSpan = Math.max(0.25, tMax - tMin);
+
+  let yMin = Math.min(...yVals);
+  let yMax = Math.max(...yVals);
+  const yPad = Math.max(2.0, (yMax - yMin) * 0.14);
+  yMin = Math.max(0, Math.floor(yMin - yPad));
+  yMax = Math.min(meta.maxQ, Math.ceil(yMax + yPad));
+  if (yMax - yMin < 4) {
+    yMax = Math.min(meta.maxQ, yMax + 3);
+    yMin = Math.max(0, yMin - 2);
+  }
+  const ySpan = Math.max(1, yMax - yMin);
+
+  const xAt = (t) => pad.left + ((t - tMin) / tSpan) * iw;
+  const yAt = (v) => pad.top + ih - ((v - yMin) / ySpan) * ih;
+
+  let svg = "";
+  for (let g = 0; g <= 4; g++) {
+    const val = yMin + (ySpan * g) / 4;
+    const y = yAt(val);
+    svg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3,3"/>`;
+    svg += `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#64748b">${fmtNum(val, 0)}</text>`;
+  }
+  svg += `<line x1="${pad.left}" y1="${yAxis.toFixed(1)}" x2="${W - pad.right}" y2="${yAxis.toFixed(1)}" stroke="#cbd5e1" stroke-width="1"/>`;
+
+  let firstProjLeft = Infinity;
+  if (showProj && tMax > tLast + 0.05) {
+    const xSplit = xAt(tLast);
+    svg += `<rect x="${xSplit.toFixed(1)}" y="${pad.top}" width="${Math.max(0, W - pad.right - xSplit).toFixed(1)}" height="${ih}" fill="#f8fafc"/>`;
+    svg += `<line x1="${xSplit.toFixed(1)}" y1="${pad.top}" x2="${xSplit.toFixed(1)}" y2="${yAxis.toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="4,4"/>`;
+    svg += `<text x="${(xSplit + 6).toFixed(1)}" y="${pad.top + 13}" font-size="10.5" font-weight="700" fill="#64748b">YKS PROJEKSİYONU →</text>`;
+    const xEnd = xAt(tMax);
+    firstProjLeft = xEnd - 34;
+    svg += `<line x1="${xEnd.toFixed(1)}" y1="${yAxis.toFixed(1)}" x2="${xEnd.toFixed(1)}" y2="${(yAxis + 5).toFixed(1)}" stroke="#818cf8" stroke-width="1"/>`;
+    svg += `<text x="${xEnd.toFixed(1)}" y="${(yAxis + 17).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4f46e5">YKS Hedef</text>`;
+  }
+
+  // Right-side labels collector for clean non-overlapping vertical stacking
+  const endLabels = [];
+
+  if (showTr && refMean != null) {
+    const yRef = yAt(refMean);
+    svg += `<line x1="${pad.left}" y1="${yRef.toFixed(1)}" x2="${W - pad.right}" y2="${yRef.toFixed(1)}" stroke="#d97706" stroke-width="1.6" stroke-dasharray="6,4"/>`;
+    endLabels.push({
+      y: yRef,
+      x: W - pad.right + 7,
+      text: `TR ${fmtNum(refMean, 1)}`,
+      color: "#b45309",
+    });
+  }
+
+  // Draw each branch curve
+  activeSeries.forEach(({ label, color, series }) => {
+    const pts = series.points || [];
+    const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(p.t_months).toFixed(1)},${yAt(p.equated).toFixed(1)}`).join(" ");
+    svg += `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.7"/>`;
+    pts.forEach((p, idx) => {
+      const rom = getExamRoman(p.sinavno, idx);
+      svg += `<circle cx="${xAt(p.t_months).toFixed(1)}" cy="${yAt(p.equated).toFixed(1)}" r="4.1" fill="#fff" stroke="${color}" stroke-width="2.3"><title>${esc(label)} • ${esc(rom)} (${esc(formatDateTr(p.tarih_gun))}) ${esc(p.sinav_adi)} | Ham: ${fmtNum(p.raw, 2)} → Eşitlenmiş: ${fmtNum(p.equated, 2)} (${p.katilim} öğr.)</title></circle>`;
+    });
+
+    const curve = (series.projections && series.projections.curve) || [];
+    if (showProj && curve.length >= 2) {
+      const prD = curve.map((c, i) => `${i === 0 ? "M" : "L"}${xAt(c.t_months).toFixed(1)},${yAt(c.value).toFixed(1)}`).join(" ");
+      svg += `<path d="${prD}" fill="none" stroke="${color}" stroke-width="2.2" stroke-dasharray="6,4" opacity="0.85"/>`;
+      const endP = curve[curve.length - 1];
+      const exX = xAt(endP.t_months);
+      const exY = yAt(endP.value);
+      svg += `<circle cx="${exX.toFixed(1)}" cy="${exY.toFixed(1)}" r="4.2" fill="${color}" stroke="#fff" stroke-width="1.6"><title>${esc(label)} YKS Projeksiyonu: ${fmtNum(endP.value, 2)} [%80 aralık: ${fmtNum(endP.lo80, 1)} – ${fmtNum(endP.hi80, 1)}]</title></circle>`;
+      endLabels.push({
+        y: exY,
+        x: exX + 7,
+        text: `${label}: ${fmtNum(endP.value, 1)}`,
+        color,
+      });
+    } else if (pts.length) {
+      const lastP = pts[pts.length - 1];
+      endLabels.push({
+        y: yAt(lastP.equated),
+        x: xAt(lastP.t_months) + 7,
+        text: `${label}: ${fmtNum(lastP.equated, 1)}`,
+        color,
+      });
+    }
+  });
+
+  // Declutter right-side end labels so close values never overlap
+  endLabels.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < endLabels.length; i++) {
+    if (endLabels[i].y - endLabels[i - 1].y < 14) {
+      endLabels[i].y = endLabels[i - 1].y + 14;
+    }
+  }
+  endLabels.forEach((lbl) => {
+    const clampedY = Math.max(pad.top + 8, Math.min(yAxis - 2, lbl.y));
+    svg += `<text x="${lbl.x.toFixed(1)}" y="${(clampedY + 4).toFixed(1)}" font-size="11" font-weight="800" fill="${lbl.color}">${esc(lbl.text)}</text>`;
+  });
+
+  // Roman numeral axis from master exam timeline
+  const seenExamSns = new Set();
+  activeSeries.forEach(({ series }) => (series.points || []).forEach((p) => seenExamSns.add(Number(p.sinavno))));
+  const romanAxisItems = [];
+  const romanLegendItems = [];
+  (exams || []).forEach((ex, idx) => {
+    if (!seenExamSns.has(Number(ex.sinavno))) return;
+    const rom = getExamRoman(ex.sinavno, idx);
+    romanAxisItems.push({
+      x: xAt(ex.t_months),
+      roman: rom,
+      title: `${rom} • ${formatDateTr(ex.tarih_gun)} — ${ex.sinav_adi}`,
+      isOutlier: false,
+    });
+    romanLegendItems.push({
+      roman: rom,
+      sinav_adi: ex.sinav_adi,
+      tarih_gun: ex.tarih_gun,
+      yayin_adi: ex.yayin_adi,
+      isOutlier: false,
+    });
+  });
+
+  const placedRoman = placeRomanAxisLabels(romanAxisItems, yAxis, firstProjLeft - 8);
+  svg += placedRoman.svg;
+  const finalH = yAxis + (placedRoman.rowsUsed >= 3 ? 56 : 42);
+
+  const legend = `<div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px;font-size:12px;font-weight:600;color:#334155;">
+    ${activeSeries
+      .map(
+        ({ label, color }) =>
+          `<span><span style="display:inline-block;width:12px;height:3px;background:${color};vertical-align:middle;margin-right:5px"></span>${esc(label)} (Eşitlenmiş ${esc(meta.short)})</span>`
+      )
+      .join("")}
+    ${showProj ? '<span class="muted">--- YKS Projeksiyonu</span>' : ""}
+    ${showTr && refMean != null ? '<span><span style="display:inline-block;width:12px;height:3px;background:#d97706;vertical-align:middle;margin-right:5px"></span>Türkiye Referans</span>' : ""}
+  </div>`;
+
+  return `${legend}<svg viewBox="0 0 ${W} ${finalH}">${svg}</svg>${renderRomanLegendHtml(romanLegendItems, "branch-chart")}`;
+}
+
+function renderBranchTab() {
+  if (!SUMMARY_DATA || !SUMMARY_DATA.branches || !SUMMARY_DATA.branches.length) {
+    $("#brMainChart").innerHTML = '<div class="empty">Şube analizi verisi bulunamadı.</div>';
+    return;
+  }
+  const branches = SUMMARY_DATA.branches;
+  const exams = SUMMARY_DATA.exams || [];
+  const refMeans = SUMMARY_DATA.ref_means || {};
+  const meta = SIMPLE_TEST_BY_KEY[BRANCH_METRIC] || SIMPLE_TESTS[0];
+  const refMean = refMeans[meta.key];
+
+  $$("#brMetricTabs .pill-tab").forEach((b) =>
+    b.classList.toggle("active", b.dataset.metric === meta.key)
+  );
+
+  // Branch summary cards side by side
+  $("#brCardsGrid").innerHTML = branches
+    .map((b, idx) => {
+      const col = branchColor(idx);
+      const s = (b.tests || {})[meta.key] || {};
+      const yk = (s.projections && s.projections.yks) || {};
+      const fourthLbl = meta.key === "toplam" ? "TR Dilimi" : "TR Farkı";
+      const fourthVal =
+        meta.key === "toplam"
+          ? b.nat_pct_recent != null
+            ? `%${fmtNum(b.nat_pct_recent, 1)}`
+            : "—"
+          : s.tr_gap_current != null
+          ? `${s.tr_gap_current >= 0 ? "+" : ""}${fmtNum(s.tr_gap_current, 1)}`
+          : "—";
+      const slopeVal =
+        s.eff_slope_30d != null
+          ? `${s.eff_slope_30d >= 0 ? "+" : ""}${fmtNum(s.eff_slope_30d, 2)}/ay`
+          : "—";
+
+      const ewmaDiff =
+        s.current_ewma != null && s.baseline_ma != null
+          ? s.current_ewma - s.baseline_ma
+          : null;
+      return `<div class="branch-card" style="border-top-color:${col}">
+        <div class="branch-card-top">
+          <div class="branch-name-badge">
+            <span class="branch-color-dot" style="background:${col}"></span>
+            <span>${esc(b.label)}</span>
+            <span class="muted" style="font-size:12px;font-weight:500">(${b.student_count} öğr. • ort. ${fmtNum(b.avg_katilim, 1)} kat.)</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${simpleTrendBadgeHtml(s.profile_code)}
+            <button class="btn-link-subtle br-jump-btn" data-branch="${esc(b.label)}" title="${esc(b.label)} öğrencilerini Analiz ve Trend sekmesinde aç">Öğrenciler →</button>
+          </div>
+        </div>
+        <div class="branch-hero">
+          <div class="branch-hero-val" style="color:${col}">${fmtNum(s.current_ewma, 2)} <span style="font-size:13px;font-weight:600;color:var(--muted)">net</span></div>
+          <div class="branch-hero-sub">Başlangıç: ${fmtNum(s.baseline_ma, 1)} • Değişim: <strong>${ewmaDiff != null ? `${ewmaDiff >= 0 ? "+" : ""}${fmtNum(ewmaDiff, 1)}` : "—"}</strong></div>
+        </div>
+        <div class="branch-stats-row">
+          <div class="branch-stat"><span>Aylık Hız</span><strong>${esc(slopeVal)}</strong></div>
+          <div class="branch-stat"><span>YKS Proj.</span><strong style="color:#1d4ed8">${fmtNum(yk.value, 1)}</strong></div>
+          <div class="branch-stat"><span>İstikrar</span><strong>${fmtNum(s.stability_score, 0)}/100</strong></div>
+          <div class="branch-stat"><span>${esc(fourthLbl)}</span><strong>${esc(fourthVal)}</strong></div>
+        </div>
+        ${renderTrendDistBarHtml(s.profile_buckets, "", true)}
+      </div>`;
+    })
+    .join("");
+
+  $$(".br-jump-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cls = btn.dataset.branch;
+      if ($("#anSinif")) $("#anSinif").value = cls;
+      if ($("#anFocusTest")) $("#anFocusTest").value = meta.key;
+      ANALYTICS_METRIC = meta.key;
+      $$(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === "analytics"));
+      $$(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === "tab-analytics"));
+      loadAnalyticsCohort();
+    });
+  });
+
+  // Plain-Turkish comparison strip
+  const insight = buildBranchInsightText(branches, meta.key);
+  const iBox = $("#brInsightBox");
+  if (insight) {
+    iBox.style.display = "block";
+    iBox.textContent = insight;
+  } else {
+    iBox.style.display = "none";
+  }
+
+  // Multi-branch chart
+  const showProj = Boolean($("#brShowProj")?.checked);
+  const showTr = Boolean($("#brShowTr")?.checked);
+  $("#brMainChart").innerHTML = renderBranchCompareChartSvg(
+    branches,
+    exams,
+    refMean,
+    meta,
+    showProj,
+    showTr
+  );
+
+  // Subject-by-subject branch comparison table
+  $("#brSubjectThead").innerHTML = `<tr>
+    <th>Test</th>
+    ${branches
+      .map(
+        (b, idx) =>
+          `<th class="num"><span class="branch-color-dot" style="background:${branchColor(idx)};margin-right:5px;vertical-align:middle"></span>${esc(b.label)} Güncel (Hız)</th>`
+      )
+      .join("")}
+    <th class="num">Önde Olan / Fark</th>
+    <th class="num">YKS Projeksiyonu</th>
+    <th class="num">TR Ref.</th>
+  </tr>`;
+
+  $("#brSubjectTbody").innerHTML = SIMPLE_TESTS.map((tm) => {
+    const sel = tm.key === meta.key ? "clickable tr-selected" : "clickable";
+    const bStats = branches.map((b, idx) => {
+      const s = (b.tests || {})[tm.key] || {};
+      return {
+        label: b.label,
+        color: branchColor(idx),
+        ewma: s.current_ewma,
+        slope: s.eff_slope_30d,
+        yks: s.projections?.yks?.value,
+      };
+    });
+
+    const ranked = [...bStats]
+      .filter((x) => x.ewma != null)
+      .sort((a, b) => b.ewma - a.ewma);
+    let leadHtml = '<span class="muted">—</span>';
+    if (ranked.length >= 2) {
+      const diff = ranked[0].ewma - ranked[1].ewma;
+      if (diff < 0.2) {
+        leadHtml = `<span class="pill pill-gray">Başa Baş</span>`;
+      } else {
+        leadHtml = `<span class="pill" style="background:${ranked[0].color}1a;color:${ranked[0].color}">${esc(ranked[0].label)} +${fmtNum(diff, 2)}</span>`;
+      }
+    }
+
+    const yksHtml = bStats
+      .map(
+        (x) =>
+          `<span style="color:${x.color};font-weight:700">${fmtNum(x.yks, 1)}</span>`
+      )
+      .join(' <span class="muted">/</span> ');
+
+    return `<tr class="${sel}" data-br-metric="${tm.key}">
+      <td><strong>${esc(tm.label)}</strong> <span class="muted" style="font-size:11.5px">(${tm.maxQ})</span></td>
+      ${bStats
+        .map(
+          (x) => `<td class="num">
+            <strong>${fmtNum(x.ewma, 2)}</strong>
+            <div class="muted" style="font-size:11px">${x.slope != null ? `${x.slope >= 0 ? "+" : ""}${fmtNum(x.slope, 2)}/ay` : "—"}</div>
+          </td>`
+        )
+        .join("")}
+      <td class="num">${leadHtml}</td>
+      <td class="num">${yksHtml}</td>
+      <td class="num muted">${fmtNum(refMeans[tm.key], 1)}</td>
+    </tr>`;
+  }).join("");
+
+  $$("#brSubjectTbody tr.clickable").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      BRANCH_METRIC = tr.dataset.brMetric;
+      renderBranchTab();
+    });
+  });
+
+  // Exam-by-exam branch comparison table
+  $("#brExamMetricLbl").textContent = `Aktif Test: ${meta.label} (Eşitlenmiş Net • Alt satır: Ham Net & Katılım)`;
+  $("#brExamThead").innerHTML = `<tr>
+    <th>Tarih</th>
+    <th>Deneme</th>
+    <th>Zorluk</th>
+    ${branches
+      .map(
+        (b, idx) =>
+          `<th class="num"><span class="branch-color-dot" style="background:${branchColor(idx)};margin-right:5px;vertical-align:middle"></span>${esc(b.label)}</th>`
+      )
+      .join("")}
+    <th class="num">Fark / Önde</th>
+    <th class="num">TR Ort.</th>
+  </tr>`;
+
+  const bMaps = branches.map((b) => {
+    const m = new Map();
+    ((b.tests?.[meta.key]?.points) || []).forEach((p) => m.set(Number(p.sinavno), p));
+    return m;
+  });
+  const schoolBySn = new Map();
+  ((SUMMARY_DATA.school?.tests?.[meta.key]?.points) || []).forEach((p) =>
+    schoolBySn.set(Number(p.sinavno), p)
+  );
+
+  const examsRev = [...exams].reverse();
+  $("#brExamTbody").innerHTML = examsRev.length
+    ? examsRev
+        .map((ex, revIdx) => {
+          const sn = Number(ex.sinavno);
+          const rom = getExamRoman(sn, exams.length - 1 - revIdx);
+          const sp = schoolBySn.get(sn) || {};
+          const cells = branches.map((b, idx) => ({
+            label: b.label,
+            color: branchColor(idx),
+            pt: bMaps[idx].get(sn) || null,
+          }));
+          const valid = cells
+            .filter((c) => c.pt && c.pt.equated != null)
+            .sort((a, b) => b.pt.equated - a.pt.equated);
+          let diffHtml = '<span class="muted">—</span>';
+          if (valid.length >= 2) {
+            const d = valid[0].pt.equated - valid[1].pt.equated;
+            if (d < 0.2) {
+              diffHtml = `<span class="pill pill-gray">Eşit</span>`;
+            } else {
+              diffHtml = `<span class="pill" style="background:${valid[0].color}1a;color:${valid[0].color}">${esc(valid[0].label)} +${fmtNum(d, 2)}</span>`;
+            }
+          }
+          return `<tr>
+            <td class="muted">${esc(ex.tarih_gun || "—")}</td>
+            <td><span class="roman-badge-sm">${esc(rom)}</span> <strong>${esc(ex.sinav_adi)}</strong></td>
+            <td>${zorlukPillHtml(sp.zorluk_endeksi ?? ex.zorluk_endeksi, ex.unequated_low_n ? "Ham (N<1000)" : (sp.zorluk_etiket || ex.zorluk_etiket))}</td>
+            ${cells
+              .map((c) =>
+                c.pt
+                  ? `<td class="num">
+                      <strong>${fmtNum(c.pt.equated, 2)}</strong>
+                      <div class="muted" style="font-size:10.5px">Ham: ${fmtNum(c.pt.raw, 1)} • ${c.pt.katilim} öğr.</div>
+                    </td>`
+                  : '<td class="num muted">—</td>'
+              )
+              .join("")}
+            <td class="num">${diffHtml}</td>
+            <td class="num muted">${fmtNum(sp.mu_genel, 2)}</td>
+          </tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="${branches.length + 5}" class="empty">Deneme kaydı bulunamadı.</td></tr>`;
+}
+
+async function loadSchoolBranchSummary() {
+  SUMMARY_DATA = await apiGet("/api/analytics/summary");
+  renderSchoolTab();
+  renderBranchTab();
+}
+
 function bindEvents() {
   $$(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1525,8 +2207,6 @@ function bindEvents() {
   $("#btnHideSync").addEventListener("click", () => $("#syncBanner").classList.remove("visible"));
   $("#btnOpenExports").addEventListener("click", () => apiPost("/api/open-folder", { target: "exports" }));
   $("#btnOpenRaw").addEventListener("click", () => apiPost("/api/open-folder", { target: "raw" }));
-  $("#btnOpenExports2").addEventListener("click", () => apiPost("/api/open-folder", { target: "exports" }));
-  $("#btnOpenExcel2").addEventListener("click", () => apiPost("/api/open-folder", { target: "excel" }));
 
   // Results filters
   const debRes = debounce(loadResults);
@@ -1551,24 +2231,29 @@ function bindEvents() {
     downloadCsv(`/api/students?${p.toString()}`);
   });
 
-  // Questions filters
-  const debQ = debounce(loadQuestions);
-  ["#qSinav", "#qSinif", "#qDers", "#qSort"].forEach((s) => $(s).addEventListener("change", loadQuestions));
-  ["#qText", "#qMaxBasari", "#qMinBos"].forEach((s) => $(s).addEventListener("input", debQ));
-  $("#btnQCsv").addEventListener("click", () => {
-    downloadCsv(`/api/questions?${buildQuestionsQuery({ format: "csv" })}`);
+  // School Analysis bindings
+  $$("#schMetricTabs .pill-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      SCHOOL_METRIC = btn.dataset.metric;
+      renderSchoolTab();
+    });
+  });
+  $("#schShowRaw").addEventListener("change", renderSchoolTab);
+  $("#btnSchCsv").addEventListener("click", () => {
+    downloadCsv(`/api/analytics/summary?scope=school&test=${encodeURIComponent(SCHOOL_METRIC)}&format=csv`);
   });
 
-  // Kazanimlar filters
-  const debK = debounce(loadKazanimlar);
-  ["#kSinav", "#kSinif", "#kDers", "#kSort"].forEach((s) => $(s).addEventListener("change", loadKazanimlar));
-  ["#kText", "#kMaxBasari"].forEach((s) => $(s).addEventListener("input", debK));
-  $("#btnKCsv").addEventListener("click", () => {
-    downloadCsv(`/api/kazanimlar?${buildKazanimQuery({ format: "csv" })}`);
+  // Branch Analysis bindings
+  $$("#brMetricTabs .pill-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      BRANCH_METRIC = btn.dataset.metric;
+      renderBranchTab();
+    });
   });
-
-  // Archive filter
-  $("#fileType").addEventListener("change", loadArchive);
+  ["#brShowProj", "#brShowTr"].forEach((s) => $(s).addEventListener("change", renderBranchTab));
+  $("#btnBrCsv").addEventListener("click", () => {
+    downloadCsv(`/api/analytics/summary?scope=branch&test=${encodeURIComponent(BRANCH_METRIC)}&format=csv`);
+  });
 
   // Advanced Analytics & Trend bindings
   const debAn = debounce(loadAnalyticsCohort);

@@ -6,7 +6,7 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Okulizyon YKS — Çevrimiçi Veri Merkezi</title>
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -52,10 +52,8 @@
       <button class="tab-btn active" data-tab="results">Sınav Sonuçları (Filtrele)</button>
       <button class="tab-btn" data-tab="students">Basit Gelişim</button>
       <button class="tab-btn" data-tab="analytics">Analiz ve Trend</button>
-      <button class="tab-btn" data-tab="exams">Sınavlar & Şube Özeti</button>
-      <button class="tab-btn" data-tab="questions">Soru Analizi</button>
-      <button class="tab-btn" data-tab="kazanimlar">Kazanım Analizi</button>
-      <button class="tab-btn" data-tab="archive">Ham Arşiv & Kayıtlar</button>
+      <button class="tab-btn" data-tab="school">Okul Analizi</button>
+      <button class="tab-btn" data-tab="branch">Şube Analizi</button>
     </nav>
 
     <!-- TAB 1: RESULTS -->
@@ -355,238 +353,137 @@
       </div>
     </section>
 
-    <!-- TAB 3: EXAMS -->
-    <section id="tab-exams" class="tab-pane">
+    <!-- TAB 4: SCHOOL ANALYSIS (SADE OKUL ANALİZİ) -->
+    <section id="tab-school" class="tab-pane">
       <div class="card">
         <div class="card-head">
-          <span class="card-title">Kurum Net & Puan Gelişimi (Deneme Sınavlarına Göre)</span>
-          <span class="muted">Kronolojik sıra (Eski → Yeni)</span>
+          <div>
+            <span class="card-title">Okul Gelişim Özeti & Türkiye Mukayesesi</span>
+            <div class="muted" id="schSubInfo" style="font-size:12px;margin-top:2px;">
+              Zorluktan arındırılmış eşitlenmiş netler, EWMA seviyesi ve YKS projeksiyonu ile sade okul özeti
+            </div>
+          </div>
+          <div class="chart-controls">
+            <label><input type="checkbox" id="schShowRaw" /> Ham Neti Göster</label>
+          </div>
         </div>
-        <div id="examTrendChart" class="chart-box"></div>
-      </div>
+        <div class="metric-pills">
+          <div class="pill-tabs" id="schMetricTabs">
+            <button class="pill-tab active" data-metric="toplam">TYT Toplam (120)</button>
+            <button class="pill-tab" data-metric="turkce">TYT Türkçe (40)</button>
+            <button class="pill-tab" data-metric="sosyal">TYT Sosyal (20)</button>
+            <button class="pill-tab" data-metric="matematik">TYT Matematik (40)</button>
+            <button class="pill-tab" data-metric="fen">TYT Fen (20)</button>
+          </div>
+        </div>
 
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">Tüm YKS Sınavları (Kurum vs Genel Ortalama)</span>
+        <div id="schKpiGrid" class="simple-kpi-grid"></div>
+        <div id="schMainChart" class="chart-box">
+          <div class="empty">Okul analizi yükleniyor...</div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Tarih</th>
-                <th>Sınav No</th>
-                <th>Grup</th>
-                <th>Sınav Adı</th>
-                <th>Yayın</th>
-                <th class="num">Katılım (Kurum / Genel)</th>
-                <th class="num">Doğru Ort.</th>
-                <th class="num">Yanlış Ort.</th>
-                <th class="num">Net (Kurum / Genel)</th>
-                <th class="num">Puan (Kurum / Genel)</th>
-              </tr>
-            </thead>
-            <tbody id="examsTbody"></tbody>
-          </table>
-        </div>
+        <div id="schTrendDist" class="trend-dist-wrap"></div>
       </div>
 
       <div class="card">
         <div class="card-head">
-          <span class="card-title">Şube Bazlı Sınav Ortalamaları</span>
+          <span class="card-title">Ders Bazlı Okul – Türkiye Mukayesesi</span>
+          <span class="muted" style="font-size:12px;">Satıra tıklayarak üstteki grafikte o dersi inceleyebilirsiniz</span>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Tarih</th>
-                <th>Sınav</th>
-                <th>Şube</th>
-                <th class="num">Katılım</th>
-                <th class="num">Ort. Net</th>
-                <th class="num">Ort. Puan</th>
-                <th class="num">En Yüksek Puan</th>
-                <th class="num">En Düşük Puan</th>
-              </tr>
-            </thead>
-            <tbody id="classBreakdownTbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 4: QUESTIONS -->
-    <section id="tab-questions" class="tab-pane">
-      <div class="card">
-        <div class="filter-bar">
-          <div class="field grow">
-            <label>Sınav</label>
-            <select id="qSinav"><option value="">Tüm Sınavlar</option></select>
-          </div>
-          <div class="field">
-            <label>Kapsam (Kurum / Şube)</label>
-            <select id="qSinif"><option value="0">Kurum Geneli</option></select>
-          </div>
-          <div class="field">
-            <label>Ders</label>
-            <select id="qDers"><option value="">Tüm Dersler</option></select>
-          </div>
-          <div class="field grow">
-            <label>Kazanım / Soru Ara</label>
-            <input id="qText" type="search" placeholder="Örn: paragraf, fonksiyon, optik..." />
-          </div>
-          <div class="field sm">
-            <label>Max Başarı %</label>
-            <input id="qMaxBasari" type="number" step="5" placeholder="100" />
-          </div>
-          <div class="field sm">
-            <label>Min Boş %</label>
-            <input id="qMinBos" type="number" step="5" placeholder="0" />
-          </div>
-          <div class="field">
-            <label>Sıralama</label>
-            <select id="qSort">
-              <option value="dogru_yuzde:asc">Başarı % (En Zor → Kolay)</option>
-              <option value="dogru_yuzde:desc">Başarı % (En Kolay → Zor)</option>
-              <option value="yanlis_yuzde:desc">Yanlış % (Yüksek → Düşük)</option>
-              <option value="bos_yuzde:desc">Boş % (Yüksek → Düşük)</option>
-              <option value="soru_no:asc">Soru Sırası</option>
-            </select>
-          </div>
-          <button id="btnQCsv" class="btn btn-primary">⬇ Filtreli CSV</button>
-        </div>
-        <div id="qSummary" class="summary-strip">Yükleniyor...</div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Sınav</th>
-                <th>Kapsam</th>
-                <th>Ders</th>
-                <th>Soru</th>
-                <th>Kazanım</th>
-                <th>Cvp</th>
-                <th>Doğru %</th>
-                <th class="num">Yanlış %</th>
-                <th class="num">Boş %</th>
-                <th>Şık Dağılımı (A / B / C / D / E)</th>
-              </tr>
-            </thead>
-            <tbody id="qTbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 5: KAZANIMLAR -->
-    <section id="tab-kazanimlar" class="tab-pane">
-      <div class="card">
-        <div class="filter-bar">
-          <div class="field grow">
-            <label>Sınav</label>
-            <select id="kSinav"><option value="">Tüm Sınavlar</option></select>
-          </div>
-          <div class="field">
-            <label>Kapsam (Kurum / Şube)</label>
-            <select id="kSinif"><option value="0">Kurum Geneli</option></select>
-          </div>
-          <div class="field">
-            <label>Ders</label>
-            <select id="kDers"><option value="">Tüm Dersler</option></select>
-          </div>
-          <div class="field grow">
-            <label>Kazanım Ara</label>
-            <input id="kText" type="search" placeholder="Kazanım metni..." />
-          </div>
-          <div class="field sm">
-            <label>Max Başarı %</label>
-            <input id="kMaxBasari" type="number" step="5" placeholder="100" />
-          </div>
-          <div class="field">
-            <label>Sıralama</label>
-            <select id="kSort">
-              <option value="basari_yuzde:asc">Başarı % (En Zayıf → Güçlü)</option>
-              <option value="basari_yuzde:desc">Başarı % (En Güçlü → Zayıf)</option>
-              <option value="soru_sayisi:desc">Soru Sayısı (Çok → Az)</option>
-              <option value="ders_adi:asc">Ders Adı</option>
-            </select>
-          </div>
-          <button id="btnKCsv" class="btn btn-primary">⬇ Filtreli CSV</button>
-        </div>
-        <div id="kSummary" class="summary-strip">Yükleniyor...</div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Sınav</th>
-                <th>Kapsam</th>
-                <th>Ders</th>
-                <th>Kazanım</th>
-                <th class="num">Soru</th>
-                <th class="num">Doğru Ort.</th>
-                <th class="num">Yanlış Ort.</th>
-                <th class="num">Boş Ort.</th>
-                <th>Başarı %</th>
-              </tr>
-            </thead>
-            <tbody id="kTbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 6: ARCHIVE -->
-    <section id="tab-archive" class="tab-pane">
-      <div class="card">
-        <div class="filter-bar">
-          <div class="field">
-            <label>Dosya Türü</label>
-            <select id="fileType">
-              <option value="">Tümü (Excel + Optik + HTML + JSON)</option>
-              <option value="excel" selected>Resmi Excel (.xlsx)</option>
-              <option value="optik">Ham Optik Okuma (.txt)</option>
-              <option value="html">Ham HTML Raporlar</option>
-              <option value="json">Ham JSON Kayıtlar</option>
-            </select>
-          </div>
-          <button id="btnOpenExports2" class="btn local-only">📂 Hazır CSV/JSON Klasörü</button>
-          <button id="btnOpenExcel2" class="btn local-only">📊 Resmi Excel Klasörü</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Tür</th>
-                <th>Sınav</th>
-                <th>Dosya Adı</th>
-                <th class="num">Boyut</th>
-                <th>İndirilme</th>
-                <th>İşlem</th>
-              </tr>
-            </thead>
-            <tbody id="filesTbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <span class="card-title">Senkronizasyon Geçmişi</span>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Başlangıç</th>
-                <th>Bitiş</th>
-                <th>Mod</th>
+                <th>Test</th>
+                <th class="num">Başlangıç</th>
+                <th class="num">Güncel (EWMA)</th>
+                <th class="num">TR Referans</th>
+                <th class="num">TR Farkı</th>
+                <th class="num">Aylık Hız</th>
+                <th class="num">YKS Proj.</th>
                 <th>Durum</th>
-                <th class="num">Toplam</th>
-                <th class="num">Yeni/Güncel</th>
-                <th class="num">Atlanan</th>
               </tr>
             </thead>
-            <tbody id="runsTbody"></tbody>
+            <tbody id="schSubjectTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <span class="card-title">Deneme Bazlı Okul Seyri</span>
+            <span class="muted" id="schExamMetricLbl" style="font-size:12px;margin-left:8px;"></span>
+          </div>
+          <button id="btnSchCsv" class="btn btn-sm btn-primary">⬇ Okul Özeti CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr id="schExamTheadRow"></tr>
+            </thead>
+            <tbody id="schExamTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: BRANCH ANALYSIS (SADE ŞUBE ANALİZİ) -->
+    <section id="tab-branch" class="tab-pane">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <span class="card-title">Şube Mukayesesi & Gelişim Seyri</span>
+            <div class="muted" id="brSubInfo" style="font-size:12px;margin-top:2px;">
+              Şubelerin zorluktan arındırılmış güncel seviyesi, gelişim hızı ve YKS projeksiyonu karşılaştırması
+            </div>
+          </div>
+          <div class="chart-controls">
+            <label><input type="checkbox" id="brShowProj" checked /> YKS Projeksiyonu</label>
+            <label><input type="checkbox" id="brShowTr" checked /> TR Ort.</label>
+          </div>
+        </div>
+        <div class="metric-pills">
+          <div class="pill-tabs" id="brMetricTabs">
+            <button class="pill-tab active" data-metric="toplam">TYT Toplam (120)</button>
+            <button class="pill-tab" data-metric="turkce">TYT Türkçe (40)</button>
+            <button class="pill-tab" data-metric="sosyal">TYT Sosyal (20)</button>
+            <button class="pill-tab" data-metric="matematik">TYT Matematik (40)</button>
+            <button class="pill-tab" data-metric="fen">TYT Fen (20)</button>
+          </div>
+        </div>
+
+        <div id="brCardsGrid" class="branch-cards-grid"></div>
+        <div id="brInsightBox" class="compare-banner" style="display:none;"></div>
+        <div id="brMainChart" class="chart-box">
+          <div class="empty">Şube analizi yükleniyor...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">Ders Bazlı Şube Mukayesesi</span>
+          <span class="muted" style="font-size:12px;">Satıra tıklayarak üstteki grafikte o derse geçebilirsiniz</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead id="brSubjectThead"></thead>
+            <tbody id="brSubjectTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <span class="card-title">Deneme Bazlı Şube Karşılaştırması</span>
+            <span class="muted" id="brExamMetricLbl" style="font-size:12px;margin-left:8px;"></span>
+          </div>
+          <button id="btnBrCsv" class="btn btn-sm btn-primary">⬇ Şube Mukayese CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead id="brExamThead"></thead>
+            <tbody id="brExamTbody"></tbody>
           </table>
         </div>
       </div>
@@ -611,7 +508,7 @@
   </div>
 
   <script>window.OKULIZYON_STATIC = true;</script>
-  <script src="./static_api.js?v=3"></script>
-  <script src="./app.js?v=3"></script>
+  <script src="./static_api.js?v=4"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

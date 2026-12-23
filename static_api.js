@@ -839,6 +839,78 @@
     };
   }
 
+  async function handleAnalyticsSummary(params, forCsv = false) {
+    const an = await loadAnalytics();
+    const summary = an.summary || {
+      yks_date: an.yks_date,
+      ref_means: an.ref_means || {},
+      exams: an.calibrations || [],
+      school: null,
+      branches: [],
+    };
+    if (!forCsv) return summary;
+
+    const scope = getStr(params, "scope", "school");
+    let focusTest = getStr(params, "test", "toplam");
+    if (!TEST_META[focusTest]) focusTest = "toplam";
+
+    if (scope === "branch") {
+      const branches = summary.branches || [];
+      const bMaps = branches.map((b) => {
+        const m = new Map();
+        for (const p of (b.tests?.[focusTest]?.points || [])) {
+          m.set(Number(p.sinavno), p);
+        }
+        return m;
+      });
+      const schoolBySn = new Map();
+      for (const p of (summary.school?.tests?.[focusTest]?.points || [])) {
+        schoolBySn.set(Number(p.sinavno), p);
+      }
+      const flat = [...(summary.exams || [])].reverse().map((ex) => {
+        const sn = Number(ex.sinavno);
+        const sp = schoolBySn.get(sn) || {};
+        const row = {
+          Tarih: ex.tarih_gun,
+          Sinav: ex.sinav_adi,
+          Zorluk: sp.zorluk_etiket || ex.zorluk_etiket,
+          ZorlukEndeksi: sp.zorluk_endeksi ?? null,
+          TR_Ort: sp.mu_genel ?? null,
+        };
+        branches.forEach((b, idx) => {
+          const bp = bMaps[idx].get(sn);
+          row[`${b.label}_Katilim`] = bp ? bp.katilim : null;
+          row[`${b.label}_HamNet`] = bp ? bp.raw : null;
+          row[`${b.label}_EsitlenmisNet`] = bp ? bp.equated : null;
+        });
+        return row;
+      });
+      return {
+        csv: rowsToCsv(flat),
+        filename: `okulizyon_yks_sube_analizi_${focusTest}.csv`,
+      };
+    }
+
+    const pts = summary.school?.tests?.[focusTest]?.points || [];
+    const flatSchool = [...pts].reverse().map((p) => ({
+      Tarih: p.tarih_gun,
+      Sinav: p.sinav_adi,
+      Yayin: p.yayin_adi,
+      Zorluk: p.zorluk_etiket,
+      ZorlukEndeksi: p.zorluk_endeksi,
+      Katilim: p.katilim,
+      Okul_HamNet: p.raw,
+      Okul_EsitlenmisNet: p.equated,
+      TR_Ort: p.mu_genel,
+      TR_Farki: p.tr_diff_raw,
+      Okul_TYT_Puan: p.avg_puan,
+    }));
+    return {
+      csv: rowsToCsv(flatSchool),
+      filename: `okulizyon_yks_okul_analizi_${focusTest}.csv`,
+    };
+  }
+
   async function staticApiGet(urlStr) {
     const { path, params } = parsePathAndParams(urlStr);
     switch (path) {
@@ -862,6 +934,8 @@
         return handleAnalyticsCohort(params, false);
       case "/api/analytics/student":
         return handleAnalyticsStudent(params);
+      case "/api/analytics/summary":
+        return handleAnalyticsSummary(params, false);
       case "/api/files":
         return { files: [], devamsizliklar: [], static_mode: true };
       default:
@@ -877,6 +951,7 @@
     else if (path === "/api/questions") out = await handleQuestions(params, true);
     else if (path === "/api/kazanimlar") out = await handleKazanimlar(params, true);
     else if (path === "/api/analytics/cohort") out = await handleAnalyticsCohort(params, true);
+    else if (path === "/api/analytics/summary") out = await handleAnalyticsSummary(params, true);
     if (out) {
       triggerCsvDownload(out.csv, out.filename);
     }
@@ -885,7 +960,7 @@
   global.OkulizyonStaticApi = {
     get: staticApiGet,
     downloadCsv: staticDownloadCsv,
-    preloadAll: () => Promise.all([loadCore(), loadAnalytics(), loadDetails()]),
+    preloadAll: () => Promise.all([loadCore(), loadAnalytics()]),
     normalizeName,
   };
 })(window);
